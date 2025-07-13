@@ -1,0 +1,10 @@
+
+
+RESEARCH_FOLDER <- "C:\Users\jonat\OneDrive - Northwestern University\medical_school\~AOSC\"
+doi <- "10.1242/dev.191767"
+
+system2("python", args = c("-m", "PyPaperBot",
+      "--doi", doi,
+      "--dwn-dir", paste0(reSE)
+    ))
+
