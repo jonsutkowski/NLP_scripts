@@ -39,9 +39,9 @@ for i in range(0, len(pdf_list)):
   filename = row[0]
   num_pages = row[1]
   alreadySaved = row[2]
-  
+
   if alreadySaved:
-    print("[1_chunk_PDFs.py] Already saved", filename + ". Moving on!")
+    #print("[1_chunk_PDFs.py] Already saved", filename + ". Moving on!")
     continue
   
   if num_pages > MAXIMUM_NUM_PAGES:
@@ -50,6 +50,8 @@ for i in range(0, len(pdf_list)):
     # some nice overlap.
     num_chunks = int(num_pages / (MAXIMUM_NUM_PAGES-10) ) + 1
     chunk_size = num_pages / num_chunks
+
+    print("[1_chunk_PDFs.py] Splitting PDF into " + str(num_chunks) + " chunks: " + os.path.basename(filename))
     
     # make a list of the page breaks.
     page_break_index_list = [ ]
@@ -80,7 +82,6 @@ for i in range(0, len(pdf_list)):
     input_pdf = PdfReader(filename)
     
     for page_range in chunk_page_ranges:
-      input("splitting PDF:", filename, "\n press any key to continue ...")
       first_page = page_range[0]
       last_page = page_range[1]
       
@@ -102,31 +103,36 @@ for i in range(0, len(pdf_list)):
   # For all other PDFs that don't need to be split, do the same algorithm:
   # make an output pdf, and keep adding in PDFs until no more fit.
   output_pdf = PdfWriter()
+
+  # Before looping through PDFs, generate the name of the output PDF which will have all merged PDFs.
+  # Create the next entry in index.txt
+  number_digits_in_total_num_pdfs = len(str( len(pdf_list) ))
+  index_string =  str(i).rjust(number_digits_in_total_num_pdfs, '0')
+  output_pdf_file_basename =  "merged_" + index_string + ".pdf"
+  with open( os.path.join(PDF_OUTPUT_DIR, "~index.txt"), 'w') as f:
+    f.write("\n" + output_pdf_file_basename + ":\n")
+
+  print("[1_chunk_PDFs.py] Generating merged PDF: " + output_pdf_file_basename)
+
   for j in range(i+1, len(pdf_list)):
     row_j = pdf_list[j]
     num_pages_j = row_j[1]
     file_j = row_j[0]
     
     if (num_pages_j + len(output_pdf.pages)) < MAXIMUM_NUM_PAGES:
+      print("[1_chunk_PDFs.py]   --> " + os.path.basename(file_j))
       input_pdf = PdfReader(file_j)
       for page in input_pdf.pages:
         output_pdf.add_page(page)
       pdf_list[j][2] = True # Note that this PDF has now officially been saved
       # (not saved as a file yet, but saved into "output_pdf" which will eventually
       # get saved as a pdf)
+
+      with open(os.path.join(PDF_OUTPUT_DIR, "~index.txt"), 'a+') as f:
+        f.write(" > " + os.path.basename(file_j) + "\n")
   
   # Now, we have output_pdf which should be a merged pdf. Save it using index i
   # in the name to avoid overwriting files.
-  number_digits_in_total_num_pdfs = len(str( len(pdf_list) ))
-  index_string =  str(i).rjust(number_digits_in_total_num_pdfs, '0')
-  output_pdf.write(os.path.join( PDF_OUTPUT_DIR,  "merged_pdf_" + index_string + ".pdf" ))
-      
-      
+  output_pdf.write(os.path.join( PDF_OUTPUT_DIR, output_pdf_file_basename ) )
 
-    
-
-  
-  
-  
-  
-  
+print("[1_chunk_PDFs.py] Finished.")
