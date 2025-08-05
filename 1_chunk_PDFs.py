@@ -7,7 +7,7 @@ import glob
 # split into.
 PDF_INPUT_DIR = os.path.join( os.curdir, "input_PDFs")
 PDF_OUTPUT_DIR = os.path.join( os.curdir, "output_PDFs")
-MAXIMUM_NUM_PAGES = 200
+MAXIMUM_NUM_PAGES = 600
 
 
 #Great, now that the input above is stored, we need to do two things: 1) take
@@ -79,8 +79,11 @@ for i in range(0, len(pdf_list)):
     
     # Finally, for each page range save a new pdf.
     number_digits_in_last_page_number = len(str( num_pages ))
-    input_pdf = PdfReader(filename)
-    
+    try:
+      input_pdf = PdfReader(filename)
+    except:
+      continue
+
     for page_range in chunk_page_ranges:
       first_page = page_range[0]
       last_page = page_range[1]
@@ -119,9 +122,12 @@ for i in range(0, len(pdf_list)):
     num_pages_j = row_j[1]
     file_j = row_j[0]
     
-    if (num_pages_j + len(output_pdf.pages)) < MAXIMUM_NUM_PAGES:
+    if (num_pages_j + len(output_pdf.pages)) < MAXIMUM_NUM_PAGES and not pdf_list[j][2]:
       print("[1_chunk_PDFs.py]   --> " + os.path.basename(file_j))
-      input_pdf = PdfReader(file_j)
+      try:
+        input_pdf = PdfReader(file_j)
+      except:
+        continue
       for page in input_pdf.pages:
         output_pdf.add_page(page)
       pdf_list[j][2] = True # Note that this PDF has now officially been saved
@@ -129,7 +135,14 @@ for i in range(0, len(pdf_list)):
       # get saved as a pdf)
 
       with open(os.path.join(PDF_OUTPUT_DIR, "~index.txt"), 'a+') as f:
-        f.write(" > " + os.path.basename(file_j) + "\n")
+        try:
+          basename_j = os.path.basename(file_j)
+        except:
+          basename_j = file_j
+        try:
+          f.write(" > " + basename_j + "\n")
+        except:
+          f.write(" > unknown filename\n")
   
   # Now, we have output_pdf which should be a merged pdf. Save it using index i
   # in the name to avoid overwriting files.
