@@ -7,7 +7,7 @@ import glob
 # split into.
 PDF_INPUT_DIR = os.path.join( os.curdir, "input_PDFs")
 PDF_OUTPUT_DIR = os.path.join( os.curdir, "output_PDFs")
-MAXIMUM_NUM_PAGES = 600
+MAXIMUM_NUM_PAGES = 100
 
 
 #Great, now that the input above is stored, we need to do two things: 1) take
@@ -102,6 +102,8 @@ for i in range(0, len(pdf_list)):
       x = output_pdf.write(output_filename)
       
     pdf_list[i][2] = False # Note that this PDF how now officialy been saved.
+
+    continue    # move on to next file (ie, don't proceed to below strategy of combining PDFs
   
   # For all other PDFs that don't need to be split, do the same algorithm:
   # make an output pdf, and keep adding in PDFs until no more fit.
@@ -112,12 +114,12 @@ for i in range(0, len(pdf_list)):
   number_digits_in_total_num_pdfs = len(str( len(pdf_list) ))
   index_string =  str(i).rjust(number_digits_in_total_num_pdfs, '0')
   output_pdf_file_basename =  "merged_" + index_string + ".pdf"
-  with open( os.path.join(PDF_OUTPUT_DIR, "~index.txt"), 'w') as f:
+  with open( os.path.join(PDF_OUTPUT_DIR, "~index.txt"), 'a+') as f:
     f.write("\n" + output_pdf_file_basename + ":\n")
 
   print("[1_chunk_PDFs.py] Generating merged PDF: " + output_pdf_file_basename)
 
-  for j in range(i+1, len(pdf_list)):
+  for j in range(i, len(pdf_list)):
     row_j = pdf_list[j]
     num_pages_j = row_j[1]
     file_j = row_j[0]
@@ -127,6 +129,7 @@ for i in range(0, len(pdf_list)):
       try:
         input_pdf = PdfReader(file_j)
       except:
+        print("[1_chunk_PDFs.py] Error opening " + file_j)
         continue
       for page in input_pdf.pages:
         output_pdf.add_page(page)
@@ -139,11 +142,14 @@ for i in range(0, len(pdf_list)):
           basename_j = os.path.basename(file_j)
         except:
           basename_j = file_j
-        try:
-          f.write(" > " + basename_j + "\n")
-        except:
-          f.write(" > unknown filename\n")
-  
+
+        # clean up the filename for print-out into text file. Some filenames have weird char's that can't be written
+        # into text
+        basename_j = ''.join(ch if ord(ch) < 128 else '_' for ch in basename_j)
+
+        f.write(" > " + basename_j + "\n")
+
+
   # Now, we have output_pdf which should be a merged pdf. Save it using index i
   # in the name to avoid overwriting files.
   output_pdf.write(os.path.join( PDF_OUTPUT_DIR, output_pdf_file_basename ) )
