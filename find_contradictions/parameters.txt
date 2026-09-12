@@ -1,0 +1,13 @@
+# Number of sentences per chunk
+CHUNK_SIZE=4
+
+# Number of chunks before/after to include as context
+CONTEXT_RADIUS=1
+
+# Statement to check the corpus against
+POSTULATE=many organ donors are not deceased, most commonly following brainstem death.
+
+
+# Filter authority flags (currently all-pass regardless of value; see script)
+VECTOR_FILTER_AUTHORITY=False
+NLI_FILTER_AUTHORITY=False
