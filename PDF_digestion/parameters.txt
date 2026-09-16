@@ -1,0 +1,8 @@
+# Parameters for pdf_to_text.py
+#
+# MAX_NUM_PAGES = number of pages processed per chunk when converting each PDF.
+# Smaller values use less memory per chunk but create more chunk files and
+# slightly more overhead. For dense/image-heavy PDFs, try 20-50.
+# For lighter, mostly-text PDFs, 100+ is usually fine.
+
+MAX_NUM_PAGES=50
