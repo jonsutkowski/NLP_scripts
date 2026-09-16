@@ -49,6 +49,8 @@ import csv
 import glob
 
 import numpy as np
+import time
+from functools import wraps
 
 # ---------------------------------------------------------------------
 # Constants
@@ -59,7 +61,8 @@ PARAMETERS_FILE = "parameters.txt"
 OUTPUT_FILE = "output.csv"
 
 EMBEDDING_MODEL_NAME = "NeuML/pubmedbert-base-embeddings"
-NLI_MODEL_NAME = "cross-encoder/nli-deberta-v3-small"
+NLI_1_MODEL_NAME = "cross-encoder/nli-deberta-v3-small"
+NLI_2_MODEL_NAME = "test"
 
 # Max tokens allowed for a single NLI (premise, hypothesis) pair before
 # we bail out and record "N/A, token limit exceeded" per the spec.
@@ -127,6 +130,32 @@ def load_parameters(path=PARAMETERS_FILE):
         "NLI_FILTER_AUTHORITY": parse_bool(raw["NLI_FILTER_AUTHORITY"]),
     }
     return params
+
+# ---------------------------------------------------------------------
+# 1a. define function to print out runtimes
+# ---------------------------------------------------------------------
+
+def time_it(func):
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        start_time = time.perf_counter()  # Highly accurate timer
+        result = func(*args, **kwargs)
+        end_time = time.perf_counter()
+        
+        # Calculate execution time
+        execution_time = end_time - start_time
+        
+        # Format the output beautifully
+        if execution_time < 0.001:
+            print(f"⏱️  [{func.__name__}] took: {execution_time * 1_000_000:.2f} μs")
+        elif execution_time < 1:
+            print(f"⏱️  [{func.__name__}] took: {execution_time * 1000:.2f} ms")
+        else:
+            print(f"⏱️  [{func.__name__}] took: {execution_time:.4f} seconds")
+            
+        return result
+    return wrapper
+
 
 
 # ---------------------------------------------------------------------
@@ -252,7 +281,7 @@ def embed_text(text, tokenizer, model, device, max_length=512):
     normalized = F.normalize(pooled, p=2, dim=1)
     return normalized.squeeze(0).cpu().numpy()
 
-
+@time_it
 def func_vector_filter(chunk_sheet, header, postulate, filter_authority,
                         tokenizer, model, device):
     """Embed the postulate once, then loop through each chunk, embed
@@ -291,7 +320,7 @@ def func_vector_filter(chunk_sheet, header, postulate, filter_authority,
 # 4b. Pipeline element: func_nli
 # ---------------------------------------------------------------------
 
-def load_nli_model(model_name=NLI_MODEL_NAME):
+def load_nli_model(model_name):
     from sentence_transformers import CrossEncoder
 
     model = CrossEncoder(model_name)
@@ -325,17 +354,23 @@ def _nli_predict_probs(nli_model, premise, hypothesis):
         raw = nli_model.predict([(premise, hypothesis)])[0]
         return _softmax(raw)
 
-
-def func_nli(chunk_sheet, header, postulate, filter_authority, nli_model):
-    """Loop through each chunk (with context) and run NLI against the
+@time_it
+def func_nli(chunk_sheet, header, postulate, filter_authority, nli_model, reverse_directionality=False, header_prefix=""):
+    """Loop through each chunk (without context) and run NLI against the
     postulate. Premise = chunk with context, Hypothesis = postulate.
     Appends four columns: entailment prob, neutral prob, contradiction
     prob, predicted label."""
     new_sheet = []
 
     for row in chunk_sheet:
-        premise = row[2]  # chunk with context
-        hypothesis = postulate
+        # NLI's compare text in a directional way--specify direction by
+        # "reverse_directionality" boolean 
+        if not reverse_directionality:
+            premise = row[1]  # chunk without context
+            hypothesis = postulate
+        else:
+            premise = postulate
+            hypothesis = row[1]
 
         token_count = _nli_token_count(nli_model, premise, hypothesis)
 
@@ -358,10 +393,10 @@ def func_nli(chunk_sheet, header, postulate, filter_authority, nli_model):
         new_sheet.append(new_row)
 
     new_header = header + [
-        "nli_entailment_prob",
-        "nli_neutral_prob",
-        "nli_contradiction_prob",
-        "nli_predicted_label",
+        header_prefix + "nli_entailment_prob",
+        header_prefix + "nli_neutral_prob",
+        header_prefix + "nli_contradiction_prob",
+        header_prefix + "nli_predicted_label",
     ]
 
     # Same all-pass note as func_vector_filter above.
@@ -422,9 +457,9 @@ def main():
         embed_model,
         device,
     )
-
-    print(f"Loading NLI model ({NLI_MODEL_NAME})...")
-    nli_model = load_nli_model()
+    
+    print(f"Loading NLI model ({NLI_1_MODEL_NAME})...")
+    nli_model = load_nli_model(NLI_1_MODEL_NAME)
 
     print("Running func_nli...")
     chunk_sheet, header = func_nli(
@@ -433,6 +468,19 @@ def main():
         params["POSTULATE"],
         params["NLI_FILTER_AUTHORITY"],
         nli_model,
+        reverse_directionality=False,
+        header_prefix = "nli-deberta-forward"
+    )
+
+    print("Running func_nli with reverse directionality...")
+    chunk_sheet, header = func_nli(
+        chunk_sheet,
+        header,
+        params["POSTULATE"],
+        params["NLI_FILTER_AUTHORITY"],
+        nli_model,
+        reverse_directionality=True,
+        header_prefix = "nli-deberta-reverse"
     )
 
     print(f"Saving results to {OUTPUT_FILE}...")

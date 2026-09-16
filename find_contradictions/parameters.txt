@@ -1,8 +1,8 @@
 # Number of sentences per chunk
-CHUNK_SIZE=4
+CHUNK_SIZE=2
 
 # Number of chunks before/after to include as context
-CONTEXT_RADIUS=1
+CONTEXT_RADIUS=2
 
 # Statement to check the corpus against
 POSTULATE=many organ donors are not deceased, most commonly following brainstem death.
