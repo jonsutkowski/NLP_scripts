@@ -14,15 +14,12 @@ REQUIRED INSTALLS (run once):
 Models used (downloaded automatically from Hugging Face on first run,
 so the machine needs internet access the first time it's executed):
 
-    - Embedding model : NeuML/pubmedbert-base-embeddings
-    - NLI model       : cross-encoder/nli-deberta-v3-small
+    - Embedding model       : NeuML/pubmedbert-base-embeddings
+    - NLI model (deberta)   : cross-encoder/nli-deberta-v3-small
+    - NLI model (medberta)  : pritamdeka/PubMedBERT-MNLI-MedNLI
 
-NOTE ON OLLAMA: Ollama is built to serve GGUF causal/chat models and
-does not support arbitrary HuggingFace encoder architectures with
-custom pooling (needed for the embedding step) or sequence
-classification heads (needed for the 3-way NLI step). This script
-therefore uses the `transformers` / `sentence-transformers` libraries
-directly instead of Ollama.
+NOTE: These models require HuggingFace transformers library and cannot
+be run via Ollama (which only supports GGUF causal/chat models).
 ------------------------------------------------------------------------
 
 EXPECTED FOLDER LAYOUT (relative to this script):
@@ -61,8 +58,8 @@ PARAMETERS_FILE = "parameters.txt"
 OUTPUT_FILE = "output.csv"
 
 EMBEDDING_MODEL_NAME = "NeuML/pubmedbert-base-embeddings"
-NLI_1_MODEL_NAME = "cross-encoder/nli-deberta-v3-small"
-NLI_2_MODEL_NAME = "test"
+NLI_DEBERTA_MODEL_NAME = "cross-encoder/nli-deberta-v3-small"
+NLI_MEDBERTA_MODEL_NAME = "pritamdeka/PubMedBERT-MNLI-MedNLI"
 
 # Max tokens allowed for a single NLI (premise, hypothesis) pair before
 # we bail out and record "N/A, token limit exceeded" per the spec.
@@ -72,15 +69,27 @@ NLI_MAX_TOKENS = 512
 # sentence-transformers model card / examples).
 NLI_LABELS = ["contradiction", "entailment", "neutral"]
 
+# NLI label order for pritamdeka/PubMedBERT-MNLI-MedNLI
+# (standard MNLI/MedNLI: entailment, neutral, contradiction)
+MEDBERTA_NLI_LABELS = ["entailment", "neutral", "contradiction"]
+
 CHUNK_SHEET_HEADER = [
     "source_file",
     "chunk",
     "chunk_with_context",
     "vector_similarity",
-    "nli_entailment_prob",
-    "nli_neutral_prob",
-    "nli_contradiction_prob",
-    "nli_predicted_label",
+    "nli_deberta_forward_entailment_prob",
+    "nli_deberta_forward_neutral_prob",
+    "nli_deberta_forward_contradiction_prob",
+    "nli_deberta_forward_predicted_label",
+    "nli_deberta_reverse_entailment_prob",
+    "nli_deberta_reverse_neutral_prob",
+    "nli_deberta_reverse_contradiction_prob",
+    "nli_deberta_reverse_predicted_label",
+    "nli_medberta_entailment_prob",
+    "nli_medberta_neutral_prob",
+    "nli_medberta_contradiction_prob",
+    "nli_medberta_predicted_label",
 ]
 
 
@@ -317,10 +326,11 @@ def func_vector_filter(chunk_sheet, header, postulate, filter_authority,
 
 
 # ---------------------------------------------------------------------
-# 4b. Pipeline element: func_nli
+# 4b. Pipeline element: func_nli_cross_encoder (deberta)
 # ---------------------------------------------------------------------
 
-def load_nli_model(model_name):
+def load_nli_model_cross_encoder(model_name):
+    """Load a cross-encoder NLI model (e.g., nli-deberta-v3-small)."""
     from sentence_transformers import CrossEncoder
 
     model = CrossEncoder(model_name)
@@ -341,8 +351,9 @@ def _nli_token_count(nli_model, premise, hypothesis):
     return len(encoded["input_ids"])
 
 
-def _nli_predict_probs(nli_model, premise, hypothesis):
-    """Return a numpy array of 3 probabilities in NLI_LABELS order."""
+def _nli_predict_probs_cross_encoder(nli_model, premise, hypothesis):
+    """Return a numpy array of 3 probabilities in NLI_LABELS order
+    (for cross-encoder models)."""
     try:
         scores = nli_model.predict(
             [(premise, hypothesis)], apply_softmax=True
@@ -355,16 +366,14 @@ def _nli_predict_probs(nli_model, premise, hypothesis):
         return _softmax(raw)
 
 @time_it
-def func_nli(chunk_sheet, header, postulate, filter_authority, nli_model, reverse_directionality=False, header_prefix=""):
-    """Loop through each chunk (without context) and run NLI against the
-    postulate. Premise = chunk with context, Hypothesis = postulate.
-    Appends four columns: entailment prob, neutral prob, contradiction
-    prob, predicted label."""
+def func_nli_cross_encoder(chunk_sheet, header, postulate, filter_authority,
+                           nli_model, reverse_directionality=False):
+    """Loop through each chunk and run Cross-Encoder NLI against the
+    postulate. Appends four columns: entailment prob, neutral prob,
+    contradiction prob, predicted label."""
     new_sheet = []
 
     for row in chunk_sheet:
-        # NLI's compare text in a directional way--specify direction by
-        # "reverse_directionality" boolean 
         if not reverse_directionality:
             premise = row[1]  # chunk without context
             hypothesis = postulate
@@ -378,7 +387,7 @@ def func_nli(chunk_sheet, header, postulate, filter_authority, nli_model, revers
             na = "N/A, token limit exceeded"
             new_row = row + [na, na, na, na]
         else:
-            probs = _nli_predict_probs(nli_model, premise, hypothesis)
+            probs = _nli_predict_probs_cross_encoder(nli_model, premise, hypothesis)
             prob_by_label = dict(zip(NLI_LABELS, probs))
 
             predicted_label = NLI_LABELS[int(np.argmax(probs))]
@@ -392,15 +401,103 @@ def func_nli(chunk_sheet, header, postulate, filter_authority, nli_model, revers
 
         new_sheet.append(new_row)
 
+    direction_suffix = "_reverse" if reverse_directionality else "_forward"
     new_header = header + [
-        header_prefix + "nli_entailment_prob",
-        header_prefix + "nli_neutral_prob",
-        header_prefix + "nli_contradiction_prob",
-        header_prefix + "nli_predicted_label",
+        "nli_deberta" + direction_suffix + "_entailment_prob",
+        "nli_deberta" + direction_suffix + "_neutral_prob",
+        "nli_deberta" + direction_suffix + "_contradiction_prob",
+        "nli_deberta" + direction_suffix + "_predicted_label",
     ]
 
-    # Same all-pass note as func_vector_filter above.
-    _ = filter_authority  # intentionally unused for now
+    _ = filter_authority
+
+    return new_sheet, new_header
+
+
+# ---------------------------------------------------------------------
+# 4c. Pipeline element: func_nli_sequence_classifier (PubMedBERT-MNLI)
+# ---------------------------------------------------------------------
+
+def load_nli_model_sequence_classifier(model_name):
+    """Load a sequence classification NLI model (e.g., PubMedBERT-MNLI-MedNLI)."""
+    from transformers import AutoTokenizer, AutoModelForSequenceClassification
+    import torch
+    
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    tokenizer = AutoTokenizer.from_pretrained(model_name)
+    model = AutoModelForSequenceClassification.from_pretrained(model_name).to(device)
+    model.eval()
+    return tokenizer, model, device
+
+
+def _nli_predict_probs_sequence_classifier(tokenizer, model, device, premise,
+                                          hypothesis, label_order):
+    """Return a numpy array of probabilities (softmax) for a sequence
+    classification NLI model."""
+    import torch
+    import torch.nn.functional as F
+    
+    # Format as "[CLS] premise [SEP] hypothesis"
+    encoded = tokenizer(
+        premise,
+        hypothesis,
+        padding=True,
+        truncation=True,
+        max_length=512,
+        return_tensors="pt"
+    ).to(device)
+    
+    with torch.no_grad():
+        outputs = model(**encoded)
+    
+    logits = outputs.logits[0]
+    probs = F.softmax(logits, dim=-1).cpu().numpy()
+    return np.asarray(probs, dtype=np.float64)
+
+@time_it
+def func_nli_medberta(chunk_sheet, header, postulate, filter_authority,
+                      tokenizer, model, device):
+    """Loop through each chunk and run PubMedBERT-MNLI-MedNLI sequence
+    classification NLI against the postulate. Appends four columns:
+    entailment prob, neutral prob, contradiction prob, predicted label."""
+    new_sheet = []
+
+    for row in chunk_sheet:
+        premise = row[1]  # chunk without context
+        hypothesis = postulate
+
+        token_count_encoded = tokenizer(
+            premise, hypothesis, truncation=False, return_tensors="pt"
+        )
+        token_count = len(token_count_encoded["input_ids"][0])
+
+        if token_count > NLI_MAX_TOKENS:
+            na = "N/A, token limit exceeded"
+            new_row = row + [na, na, na, na]
+        else:
+            probs = _nli_predict_probs_sequence_classifier(
+                tokenizer, model, device, premise, hypothesis, MEDBERTA_NLI_LABELS
+            )
+            prob_by_label = dict(zip(MEDBERTA_NLI_LABELS, probs))
+            predicted_label = MEDBERTA_NLI_LABELS[int(np.argmax(probs))]
+
+            new_row = row + [
+                prob_by_label["entailment"],
+                prob_by_label["neutral"],
+                prob_by_label["contradiction"],
+                predicted_label,
+            ]
+
+        new_sheet.append(new_row)
+
+    new_header = header + [
+        "nli_medberta_entailment_prob",
+        "nli_medberta_neutral_prob",
+        "nli_medberta_contradiction_prob",
+        "nli_medberta_predicted_label",
+    ]
+
+    _ = filter_authority
 
     return new_sheet, new_header
 
@@ -440,7 +537,7 @@ def main():
     chunk_sheet = build_chunk_sheet(
         corpus, params["CHUNK_SIZE"], params["CONTEXT_RADIUS"]
     )
-    header = CHUNK_SHEET_HEADER[:3]  # source_file, chunk, chunk_with_context
+    header = ["source_file", "chunk", "chunk_with_context"]
     print(f"  Built {len(chunk_sheet)} chunk(s).")
 
     print(f"Loading embedding model ({EMBEDDING_MODEL_NAME})...")
@@ -458,29 +555,44 @@ def main():
         device,
     )
     
-    print(f"Loading NLI model ({NLI_1_MODEL_NAME})...")
-    nli_model = load_nli_model(NLI_1_MODEL_NAME)
+    print(f"Loading Cross-Encoder NLI model ({NLI_DEBERTA_MODEL_NAME})...")
+    nli_model_deberta = load_nli_model_cross_encoder(NLI_DEBERTA_MODEL_NAME)
 
-    print("Running func_nli...")
-    chunk_sheet, header = func_nli(
+    print("Running func_nli_cross_encoder (forward direction)...")
+    chunk_sheet, header = func_nli_cross_encoder(
         chunk_sheet,
         header,
         params["POSTULATE"],
         params["NLI_FILTER_AUTHORITY"],
-        nli_model,
+        nli_model_deberta,
         reverse_directionality=False,
-        header_prefix = "nli-deberta-forward"
     )
 
-    print("Running func_nli with reverse directionality...")
-    chunk_sheet, header = func_nli(
+    print("Running func_nli_cross_encoder (reverse direction)...")
+    chunk_sheet, header = func_nli_cross_encoder(
         chunk_sheet,
         header,
         params["POSTULATE"],
         params["NLI_FILTER_AUTHORITY"],
-        nli_model,
+        nli_model_deberta,
         reverse_directionality=True,
-        header_prefix = "nli-deberta-reverse"
+    )
+
+    print(f"Loading PubMedBERT-MNLI-MedNLI model ({NLI_MEDBERTA_MODEL_NAME})...")
+    nli_tokenizer_medberta, nli_model_medberta, device_medberta = load_nli_model_sequence_classifier(
+        NLI_MEDBERTA_MODEL_NAME
+    )
+    print(f"  Using device: {device_medberta}")
+
+    print("Running func_nli_medberta...")
+    chunk_sheet, header = func_nli_medberta(
+        chunk_sheet,
+        header,
+        params["POSTULATE"],
+        params["NLI_FILTER_AUTHORITY"],
+        nli_tokenizer_medberta,
+        nli_model_medberta,
+        device_medberta,
     )
 
     print(f"Saving results to {OUTPUT_FILE}...")
