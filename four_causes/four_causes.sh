@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-KEY_FILE="/home/jsutkowski/scripts/credentials/gemini_api.txt"
+KEY_FILE="/home/jsutkowski/scripts/credentials/gemini_api_free_tier.txt"
 GEMINI_MODEL="gemini-3.5-flash-lite"
 OLLAMA_MODEL="biocauses"
 OLLAMA_URL="http://localhost:11434/api/generate"
