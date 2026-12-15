@@ -5,6 +5,7 @@ set -euo pipefail
 NOTEBOOK_URL="https://notebook.google.com/notebook/b0436c6a-ac45-4e74-942e-7adcf90639ad"
 WORKING_DIR="/home/jsutkowski/scripts/NLP_scripts/adversarial_search"
 TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
+source "$HOME/.bash_functions"
 
 # Specify output path
 mkdir -p "$WORKING_DIR/reports"
@@ -31,15 +32,13 @@ sed -i 's/\r$//' "$POSTULATES_FILE"
 # Specify checkpoint file to use.
 CHECKPOINT_FILE="${WORKING_DIR}/audit_checkpoint.jsonl"
 
-echo python ${WORKING_DIR}/adversarial_search.py \
+python ${WORKING_DIR}/adversarial_search.py \
   --notebook $NOTEBOOK_URL \
   --output $RESPONSE_MD \
   --checkpoint $CHECKPOINT_FILE \
   --postulates "$POSTULATES_FILE"
 
 # This calls some custom scripts which send me a text of the results when complete.
-printf "sleeping 50. zzz\n\n"
-sleep 50
 
 source "$HOME/.bash_functions"
 j.tgf "$RESPONSE_MD" "j.harr report (submitted ${TIMESTAMP})"

@@ -1,0 +1,1 @@
+This script (tg.sh) runs the commands to send a message or file to your phone via a telegram bot. You can make little short-hand scripts that incorprate this function to simply send output files to your phone!
